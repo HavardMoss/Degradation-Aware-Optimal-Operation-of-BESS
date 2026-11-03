@@ -18,7 +18,7 @@ Usage:
 The CSV needs a time column and a price column (names set in CONFIG below).
 
 # rev 1: includes all inital data loading, optimization and plotting
-# rev 2: 
+# rev 2: includes option for day ahead knowledge or perfect knowledge, slight changes to model and added functions in region run
 """
 
 import sys
