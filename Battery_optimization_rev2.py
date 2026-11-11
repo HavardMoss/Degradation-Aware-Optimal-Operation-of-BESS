@@ -67,7 +67,7 @@ from pathlib import Path
 
 
 # --------------------------------------------------------------------------
-# region Configuration
+# region Configuration and parameters
 # --------------------------------------------------------------------------
 CONFIG = {
     # Battery
@@ -79,20 +79,58 @@ CONFIG = {
     "soc_min_frac": 0,                  # min SOC as fraction of capacity
     "soc_max_frac": 1,                  # max SOC as fraction of capacity
     "soc_initial_frac": 0.50,           # starting SOC as fraction of capacity
-    "end_soc_equals_start": False,
+    "end_soc_equals_start": False,      # SOC must end at same value as start
+    "sim_ch_dis": True,                 # battery can charge and discharge energy simultaneoussly
+
 
     # Information available to the optimiser
-    "foresight": "perfect",           # "day_ahead": prices for tomorrow are released at given time
+    "foresight": "perfect",             # "day_ahead": prices for tomorrow are released at given time
                                         # "perfect": all prices known from the start, good benchmark
     "price_release_time": "13:00",      # local time when next-day prices become available
 
 
     # Data
-    "timestep": 5,                     # timestep in minutes
+    "timestep": 5,                      # timestep in minutes
     "solver": "gurobi_direct",          # or "glpk", "cbc", "gurobi", ...
 
+
     # plots
+    "save_fig": False,
     "zoom_weeks": ["2025-07-07", "2025-11-03"],
+
+
+    # Degradation cost penalty in the objective
+    "degradation": {
+        "enabled": True,                        # False = pure arbitrage (rev 2 behaviour)
+        "cycle_cost": True,                     # depth-of-discharge (cycle) ageing
+        "calendar_cost": True,                  # SOC-dependent calendar ageing
+        "battery_cost_eur_per_mwh": 300_000,    # replacement cost per MWh capacity
+        "eol_soh": 0.80,                        # end of life (must match the assessment script)
+        "temperature_c": 25.0,                  # constant cell temperature
+        "n_segments": 10,                       # number of depth segments for cycle cost
+        "n_calendar_cuts": 8,                   # tangent cuts for the SOC stress exponential
+    },
+
+
+}
+
+# Xu et al. (2018), Table I (LMO cell)
+XU_PARAMS = {
+    # DoD stress: S_delta(d) = 1 / (k_delta1 * d**k_delta2 + k_delta3)
+    "k_delta1": 1.40e5,
+    "k_delta2": -5.01e-1,
+    "k_delta3": -1.23e5,
+    # SoC stress: S_sigma(s) = exp(k_sigma * (s - sigma_ref))
+    "k_sigma": 1.04,
+    "sigma_ref": 0.50,
+    # Temperature stress: S_T(T) = exp(k_T * (T - T_ref) * T_ref / T), T in kelvin
+    "k_T": 6.93e-2,
+    "T_ref_c": 25.0,
+    # Time stress: S_t(t) = k_t * t, t in seconds
+    "k_t": 4.14e-10,
+    # Nonlinear SEI-formation part
+    "alpha_sei": 5.75e-2,
+    "beta_sei": 121.0,
 }
 # endregion
 
@@ -146,13 +184,13 @@ def build_model(prices: pd.Series, dt: float, cfg: dict,
     if enforce_end_soc:
         m.end_soc = pyo.Constraint(expr=m.soc[m.T.last()] >= cfg["soc_initial_frac"] * cap)
 
-
-    # No simultaneous charging and discharging
-    m.is_ch = pyo.Var(m.T, domain=pyo.Binary)
-    m.ch_lim = pyo.Constraint(
-        m.T, rule=lambda m, t: m.p_ch[t] <= cfg["p_charge_max_mw"] * m.is_ch[t])
-    m.dis_lim = pyo.Constraint(
-        m.T, rule=lambda m, t: m.p_dis[t] <= cfg["p_discharge_max_mw"] * (1 - m.is_ch[t]))
+    # Whether simultaneous charging and discharging is allowed
+    if not cfg["sim_ch_dis"]:
+        m.is_ch = pyo.Var(m.T, domain=pyo.Binary)
+        m.ch_lim = pyo.Constraint(
+            m.T, rule=lambda m, t: m.p_ch[t] <= cfg["p_charge_max_mw"] * m.is_ch[t])
+        m.dis_lim = pyo.Constraint(
+            m.T, rule=lambda m, t: m.p_dis[t] <= cfg["p_discharge_max_mw"] * (1 - m.is_ch[t]))
 
     # Objective: maximise arbitrage revenue
     m.profit = pyo.Objective(
@@ -529,8 +567,9 @@ def main() -> None:
  
     df.to_csv("battery_schedule.csv")
     print("Schedule saved to battery_schedule.csv")
- 
-    make_plots(df, dt, CONFIG, Path(__file__).parent / "figures")
+
+    if CONFIG["save_fig"]:
+        make_plots(df, dt, CONFIG, Path(__file__).parent / "figures")
  
 
 
