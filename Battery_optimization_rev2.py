@@ -71,9 +71,9 @@ from pathlib import Path
 # --------------------------------------------------------------------------
 CONFIG = {
     # Battery
-    "capacity_mwh": 10.0,                # usable energy capacity
-    "p_charge_max_mw": 1.0,             # max charging power (grid side)
-    "p_discharge_max_mw": 1.0,          # max discharging power (grid side)
+    "capacity_mwh": 10.0,               # usable energy capacity
+    "p_charge_max_mw": 5.0,             # max charging power (grid side)
+    "p_discharge_max_mw": 5.0,          # max discharging power (grid side)
     "eta_charge": 0.95,                 # charging efficiency (grid -> battery)
     "eta_discharge": 0.95,              # discharging efficiency (battery -> grid)
     "soc_min_frac": 0,                  # min SOC as fraction of capacity
@@ -88,7 +88,7 @@ CONFIG = {
 
 
     # Data
-    "timestep": 15,                     # timestep in minutes
+    "timestep": 5,                     # timestep in minutes
     "solver": "gurobi_direct",          # or "glpk", "cbc", "gurobi", ...
 
     # plots
@@ -167,7 +167,10 @@ def build_model(prices: pd.Series, dt: float, cfg: dict,
 # --------------------------------------------------------------------------
 def solve(m: pyo.ConcreteModel, cfg: dict) -> None:
     solver = pyo.SolverFactory(cfg["solver"])
-    result = solver.solve(m)
+    # solver.options["TimeLimit"] = cfg.get("time_limit_s", 30)   # seconds per window
+    # solver.options["MIPGap"] = cfg.get("mip_gap", 1e-4)         # 0.01 % is plenty
+    # result = solver.solve(m) 
+    result = solver.solve(m, tee=cfg.get("solver_log", True), load_solutions=True) 
     term = result.solver.termination_condition
     if term != pyo.TerminationCondition.optimal:
         raise RuntimeError(f"Solver did not find an optimal solution: {term}")
@@ -237,7 +240,7 @@ def run_day_ahead(prices: pd.Series, dt: float, cfg: dict) -> pd.DataFrame:
         committed.append(keep)
         soc0 = keep["soc_mwh"].iloc[-1]
  
-        if k % 30 == 0 or is_last:
+        if True: # k % 30 == 0 or is_last:
             print(f"  [{k + 1}/{len(times)}] {t:%Y-%m-%d %H:%M}: "
                   f"optimised to {window.index[-1]:%Y-%m-%d %H:%M}")
  

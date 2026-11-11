@@ -3,7 +3,7 @@ from entsoe import EntsoePandasClient # python entsoe library that parses xml to
 
 # settings
 ZONE = "NO_3"
-START = "2025-10-01"
+START = "2024-01-01"
 END = "2026-01-01"
 
 client = EntsoePandasClient(api_key="REMOVED")
