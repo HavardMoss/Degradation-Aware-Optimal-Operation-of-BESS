@@ -107,6 +107,7 @@ CONFIG = {
     "solver": "gurobi_direct",          # or "glpk", "cbc", "gurobi", ...
 
     # plots
+    "save_fig": False,
     "zoom_weeks": ["2025-07-07", "2025-11-03"],
 
     # Degradation cost penalty in the objective
@@ -282,11 +283,11 @@ def build_model(prices: pd.Series, dt: float, cfg: dict,
 
 
     # No simultaneous charging and discharging
-    m.is_ch = pyo.Var(m.T, domain=pyo.Binary)
-    m.ch_lim = pyo.Constraint(
-        m.T, rule=lambda m, t: m.p_ch[t] <= cfg["p_charge_max_mw"] * m.is_ch[t])
-    m.dis_lim = pyo.Constraint(
-        m.T, rule=lambda m, t: m.p_dis[t] <= cfg["p_discharge_max_mw"] * (1 - m.is_ch[t]))
+    # m.is_ch = pyo.Var(m.T, domain=pyo.Binary)
+    # m.ch_lim = pyo.Constraint(
+    #     m.T, rule=lambda m, t: m.p_ch[t] <= cfg["p_charge_max_mw"] * m.is_ch[t])
+    # m.dis_lim = pyo.Constraint(
+    #     m.T, rule=lambda m, t: m.p_dis[t] <= cfg["p_discharge_max_mw"] * (1 - m.is_ch[t]))
 
     # Degradation cost (EUR per step); terms that are switched off are zero
     if cfg.get("degradation", {}).get("enabled", False):
