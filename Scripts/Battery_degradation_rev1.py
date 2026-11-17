@@ -1,9 +1,11 @@
 '''
-Battery degradation model for the rolling-horizon simulation.
+rev_1: added stress functions and DegradationTracker class for rolling-horizon simulation.
  
 Model: Xu et al. (2018), "Modeling of Lithium-Ion Battery Degradation for Cell Life Assessment"
 
-
+future:
+stress function for c rate
+    NB! DOD stress was fitted to a fixed c rate
 '''
 
 import sys
@@ -48,7 +50,8 @@ def capacity_loss(f_d, p=params):
 # inverse eq 12
 def f_d_from_soh(soh: float, p=params) -> float:
     """Inverse of Eq. 12: the linearised degradation f_d that gives this SOH.
-    Found by bisection (the capacity loss increases monotonically with f_d)."""
+    Found by bisection (the capacity loss increases monotonically with f_d).
+    Find L from soh, instead of f_d"""
     target = 1 - soh
     if target <= 0:
         return 0.0
@@ -72,7 +75,7 @@ def f_d_from_soh(soh: float, p=params) -> float:
 # eq 19
 def calendar_ageing(soc_start, soc_end, temp_c, dt: float, p=params) -> np.ndarray:
     soc_mean = 0.5 * (np.asarray(soc_start) + np.asarray(soc_end))
-    return p["k_t"] * dt * 3600 * stress_soc(soc_mean, p) * stress_temp(temp_c, p)
+    return p["k_t"] * dt * 3600 * stress_soc(soc_mean, p) * stress_temp(temp_c, p)      # real calendar ageing slows down, this is handeled by the non-linear SEI equation
  
 # eq 18
 def cycle_ageing(soc_bound: np.ndarray, temp_c: np.ndarray, p=params) -> pd.DataFrame:
@@ -123,7 +126,7 @@ class DegradationTracker:
     def soh(self) -> float:
         """State of health = remaining capacity fraction (Eq. 12)."""
         return float(1 - capacity_loss(self.f_d, self.p))
- 
+
     def update(self, day: pd.DataFrame, capacity_mwh: float, dt: float) -> float:
         """Add one committed period (e.g. one day) of operation and return the new SOH.
         day: schedule with a "soc_mwh" column (and optionally "temp_c").
@@ -137,7 +140,7 @@ class DegradationTracker:
         # 1) Calendar ageing for the new steps
         soc_start = np.concatenate([[self.soc_bound[-1]], soc[:-1]])
         self.f_cal += float(calendar_ageing(soc_start, soc, temp, dt, self.p).sum())
- 
+
         # 2) Cycle ageing: rainflow over the whole history
         self.soc_bound.extend(soc)
         self.temp.extend(temp)

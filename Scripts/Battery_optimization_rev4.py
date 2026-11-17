@@ -168,6 +168,7 @@ def run_day_ahead(prices: pd.Series, dt: float, cfg: dict, verbose=True) -> pd.D
     # Work on a copy so the capacity updates do not change the original CONFIG
     run_cfg = dict(cfg)
     nominal_cap = cfg["capacity_mwh"]
+    run_cfg["nominal_capacity_mwh"] = nominal_cap
     deg = cfg["degradation"]
     tracker = degradation.DegradationTracker(cfg) if deg["track_soh"] else None
     if tracker:
@@ -182,7 +183,7 @@ def run_day_ahead(prices: pd.Series, dt: float, cfg: dict, verbose=True) -> pd.D
         is_last = k == len(times) - 1
         reaches_end = window.index[-1] == prices.index[-1]
  
-        m = build_model(window, dt, cfg, soc0,
+        m = build_model(window, dt, run_cfg, soc0,
                         enforce_end_soc=cfg["end_soc_equals_start"] and reaches_end)
         solve(m, cfg)
         res = results_frame(m, window, dt)
@@ -253,6 +254,7 @@ def main() -> None:
         tracker.cycles.to_csv(path / "degradation_cycles.csv", index=False)
         print("Saved degradation_log.csv and degradation_cycles.csv")
 
+    
     if CONFIG["save_fig"]:
         fig.make_plots(df, dt, CONFIG, Path(__file__).parent.parent / "Figures")
 

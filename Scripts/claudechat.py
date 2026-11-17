@@ -1,0 +1,376 @@
+'''
+
+Three places outside that function are worth checking:
+
+Perfect foresight path in main(). It always uses the nominal CONFIG["capacity_mwh"]. That’s fine for a fresh battery, since there’s no feedback in a single solve. But if soh_initial is below 1, the optimiser still plans with full capacity while the tracker starts from a used battery. If you want to test used batteries, set the capacity to nominal × tracker.soh before solving there too.
+Build_figures.make_plots(df, dt, CONFIG, ...). I haven’t seen this script. If it turns soc_mwh into SOC % using CONFIG["capacity_mwh"], the SOC % will be slightly too low late in life. Use df["capacity_mwh"] (the capacity for each row) instead.
+Two small things in main():
+print(tracker) at the end prints the object’s memory address, not useful information. You can delete it.
+The “calendar f_d … %” printout multiplies f_d by 100. f_d is a unitless damage measure, not a percentage of capacity, so the label is misleading. Either drop the % or print the capacity loss with capacity_loss().
+
+'''
+
+"""
+# rev 1: includes all inital data loading, optimization and plotting
+# rev 2: includes option for day ahead knowledge or perfect knowledge, slight changes to model and added functions in region run
+# rev 3: self discharge and overhaul to structure
+# rev 4: degredation tracker on SoH added
+# rev 5: degradation penalty in the objective (Xu cycle-depth segments + calendar tangent cuts),
+#        coefficients computed with the stress functions from Battery_degradation_rev1.
+#        Fix: the day-ahead loop now passes the faded capacity (run_cfg) to build_model.
+
+notes:
+
+possobility of adding forecast, might not be that useful:
+download, say, 10 years of price data, set the expected value of a specific day to the average of this day on prior years or 
+even a moving average that sets the expected value for a day to the average of all previous years of this day +/- X days.
+- Match weekday vs weekend, not just the date.
+- Correct for the price level. forecast = historical profile * (mean of the last 14 days of actual prices / mean of the historical profile).
+- Only use data from before the forecast date
+
+degradation cost inside pyomo as a penalty:
+- Throughput cost: a fixed cost per MWh discharged, e.g. battery replacement cost ÷ lifetime energy throughput. This is the easiest place to start.
+- Cycle-depth cost: the SOC range is split into segments, each with its own marginal cost, so that deep cycles cost more than shallow ones.
+  The standard reference is Xu et al. (2018), Factoring the cycle aging cost of batteries participating in electricity markets.
+  This is a common way to bring depth of discharge into an LP or MILP.
+- SOC-level cost: a cost for time spent at high SOC, which captures calendar ageing.
+- C-rate cost: a cost that rises with power, using piecewise-linear segments of p_ch and p_dis.
+
+Seperate function plotting the soh using similar degredation calculations as above:
+- rainflow cycle-counting algorithm 
+- plot identical to degredation penalty in order to see what pyomo "sees" 
+
+move to different solver?
+- Other solvers: Ipopt for smooth nonlinear problems (fast, but it only finds local optima and can't handle your binaries),
+  or SCIP or Couenne for mixed-integer nonlinear problems (slower).
+
+How to get high accuracy in practice
+
+Optimisation: piecewise-linear cost for C-rate and SOC level, plus segment-based cycle-depth cost. This stays a MILP that Gurobi solves quickly.
+Evaluation: a separate, fully nonlinear SOH model with rainflow counting, fitted to BattIQ's lab data. This model decides the actual lifetime.
+Closing the gap: compare the degradation the optimiser predicted with what the SOH model calculates. If they drift apart, update the cost
+coefficients from the SOH model and optimise again. This is iterative refinement, and it converges in a few rounds.
+"""
+
+from pathlib import Path
+
+# libraries
+import numpy as np
+import pandas as pd
+import pyomo.environ as pyo
+
+# Scripts
+import config as cfg
+import Battery_degradation_rev1 as degradation
+import Build_figures as fig
+ 
+
+# --------------------------------------------------------------------------
+# region Data
+# --------------------------------------------------------------------------
+def load_prices(path, cfg: dict) -> tuple[pd.Series, float]:
+    data = pd.read_pickle(path)
+    price = data["price"].sort_index().astype(float)
+
+    step = pd.Timedelta(minutes=cfg["timestep"])
+    data_step = price.index.to_series().diff().median()   # resolution of the raw data
+
+    # Grid from first to last timestamp; extended so the last hour gets all its sub-steps
+    end = price.index[-1] + max(data_step, step) - step
+    grid = pd.date_range(price.index[0], end, freq=step)
+
+    # For each grid point, take the last known price
+    prices = price.reindex(grid, method="ffill")
+
+    dt_hours = cfg["timestep"] / 60
+    return prices, dt_hours
+# endregion
+
+# --------------------------------------------------------------------------
+# region Model
+# --------------------------------------------------------------------------
+def build_model(prices: pd.Series, dt: float, cfg: dict,
+                soc0: float, enforce_end_soc: bool) -> pyo.ConcreteModel:
+
+    cap = cfg["capacity_mwh"]
+    m = pyo.ConcreteModel()
+
+    m.T = pyo.RangeSet(0, len(prices) - 1)
+    m.price = pyo.Param(m.T, initialize=dict(enumerate(prices.values)))
+
+    # Decision variables
+    m.p_ch = pyo.Var(m.T, bounds=(0, cfg["p_charge_max_mw"]))
+    m.p_dis = pyo.Var(m.T, bounds=(0, cfg["p_discharge_max_mw"]))
+    m.soc = pyo.Var(m.T, bounds=(cfg["soc_min_frac"] * cap, cfg["soc_max_frac"] * cap))
+    
+    # SOC balance with efficiencies and self discharge
+    def soc_balance(m, t):    
+        prev = soc0 if t == m.T.first() else m.soc[t - 1]
+        self_dis = self_discharge(prev, cfg, dt)
+        return m.soc[t] == prev - self_dis\
+            + m.p_ch[t]  * dt * cfg["eta_charge"] \
+            - m.p_dis[t] * dt / cfg["eta_discharge"]
+    m.soc_balance = pyo.Constraint(m.T, rule=soc_balance)
+
+    # end SoC must be more or equal to initial SoC
+    if enforce_end_soc:
+        m.end_soc = pyo.Constraint(expr=m.soc[m.T.last()] >= cfg["soc_initial_frac"] * cap)
+
+    # Whether simultaneous charging and discharging is allowed
+    if not cfg["sim_ch_dis"]:
+        m.is_ch = pyo.Var(m.T, domain=pyo.Binary)
+        m.ch_lim = pyo.Constraint(
+            m.T, rule=lambda m, t: m.p_ch[t] <= cfg["p_charge_max_mw"] * m.is_ch[t])
+        m.dis_lim = pyo.Constraint(
+            m.T, rule=lambda m, t: m.p_dis[t] <= cfg["p_discharge_max_mw"] * (1 - m.is_ch[t]))
+
+    revenue = sum(m.price[t] * (m.p_dis[t] - m.p_ch[t]) * dt for t in m.T)
+
+    # Degradation penalty (all coefficients in EUR, see degradation_coefficients)
+    deg = cfg["degradation"]
+    deg_cycle, deg_cal = 0, 0
+    if deg["enabled"]:
+        c = degradation_coefficients(cfg, dt)
+
+        # Cycle ageing: Xu et al. (2018) depth segments. The energy is split into J equal
+        # segments; taking energy from segment j costs seg_cost[j] EUR/MWh. The LP draws from
+        # the cheapest (shallowest) segments first, so deep cycles cost more per MWh.
+        if deg["cycle_cost"]:
+            J = len(c["seg_cost"])
+            m.J = pyo.RangeSet(0, J - 1)
+            m.e_seg = pyo.Var(m.T, m.J, bounds=(0, cap / J))          # MWh in each segment
+            m.e_seg0 = pyo.Var(m.J, bounds=(0, cap / J))              # split of soc0 at the start
+            m.p_ch_seg = pyo.Var(m.T, m.J, domain=pyo.NonNegativeReals)
+            m.p_dis_seg = pyo.Var(m.T, m.J, domain=pyo.NonNegativeReals)
+
+            m.seg_start = pyo.Constraint(expr=sum(m.e_seg0[j] for j in m.J) == soc0)
+            m.seg_sum = pyo.Constraint(m.T, rule=lambda m, t: sum(m.e_seg[t, j] for j in m.J) == m.soc[t])
+            m.seg_ch = pyo.Constraint(m.T, rule=lambda m, t: sum(m.p_ch_seg[t, j] for j in m.J) == m.p_ch[t])
+            m.seg_dis = pyo.Constraint(m.T, rule=lambda m, t: sum(m.p_dis_seg[t, j] for j in m.J) == m.p_dis[t])
+
+            # "<=" lets the self-discharge loss come out of any segment; the total is still
+            # fixed exactly by seg_sum and soc_balance.
+            def seg_balance(m, t, j):
+                prev = m.e_seg0[j] if t == m.T.first() else m.e_seg[t - 1, j]
+                return m.e_seg[t, j] <= prev \
+                    + m.p_ch_seg[t, j] * dt * cfg["eta_charge"] \
+                    - m.p_dis_seg[t, j] * dt / cfg["eta_discharge"]
+            m.seg_balance = pyo.Constraint(m.T, m.J, rule=seg_balance)
+
+            deg_cycle = (sum(
+                c["seg_cost"][j] * m.p_dis_seg[t, j] * dt / cfg["eta_discharge"]
+                for t in m.T for j in m.J))
+            m._deg_seg_cost, m._eta_dis = c["seg_cost"], cfg["eta_discharge"]   # for results_frame
+
+        # Calendar ageing: cost per step = cost_per_fd * k_t * dt * S_sigma(mean SOC) * S_T.
+        # S_sigma is convex, so z_t >= every tangent gives an LP that matches it at the cut points.
+        if deg["calendar_cost"]:
+            m.z_cal = pyo.Var(m.T, domain=pyo.NonNegativeReals)       # EUR per step
+            m.K = pyo.RangeSet(0, len(c["cal_soc"]) - 1)
+
+            def cal_cut(m, t, k):
+                prev = soc0 if t == m.T.first() else m.soc[t - 1]
+                soc_mean = 0.5 * (prev + m.soc[t]) / cap
+                return m.z_cal[t] >= c["cal_value"][k] + c["cal_slope"][k] * (soc_mean - c["cal_soc"][k])
+            m.cal_cut = pyo.Constraint(m.T, m.K, rule=cal_cut)
+
+            deg_cal = sum(m.z_cal[t] for t in m.T)
+
+    # Objective: maximise arbitrage revenue minus degradation cost
+    m.deg_cycle = pyo.Expression(expr=deg_cycle)
+    m.deg_cal = pyo.Expression(expr=deg_cal)
+    m.profit = pyo.Objective(expr=revenue - m.deg_cycle - m.deg_cal, sense=pyo.maximize)
+    return m
+
+
+def degradation_coefficients(cfg: dict, dt: float) -> dict:
+    """Penalty coefficients for build_model, computed with the same Xu functions the tracker uses.
+
+    cost_per_fd: EUR per unit of linearised degradation f_d = replacement cost / f_d at end of life
+                 (constant lifetime-average price).
+    seg_cost:    EUR per MWh taken from depth segment j. Discharging the whole capacity costs
+                 cost_per_fd * S_T * S_delta(1), i.e. one full cycle of damage. Note: Xu's LMO fit of
+                 S_delta is concave near zero depth, so segment 0 costs more than segment 1. The LP
+                 always uses the cheapest segments first, so shallow cycles are slightly underpriced.
+                 S_sigma is left out (= 1) because a cycle's mean SOC is unknown inside the LP.
+    cal_*:       tangent points, values and slopes of the calendar cost per step vs SOC fraction.
+    """
+    deg = cfg["degradation"]
+    p = degradation.params
+    cap = cfg["capacity_mwh"]                                    # current (possibly faded) capacity
+    nominal = cfg.get("nominal_capacity_mwh", cap)               # replacement cost is for the nominal size
+    temp = deg.get("temperature_c", 25.0)
+
+    f_eol = degradation.f_d_from_soh(deg["eol_soh"], p)
+    cost_per_fd = deg["battery_cost_eur_per_mwh"] * nominal / f_eol
+    s_temp = float(degradation.stress_temp(temp, p))
+
+    # Cycle depth segments
+    J = deg["n_segments"]
+    phi = degradation.stress_dod(np.linspace(0, 1, J + 1), p)   # damage of a full cycle of depth j/J
+    seg_cost = cost_per_fd * s_temp * np.diff(phi) * J / cap    # EUR/MWh
+
+    # Calendar tangent cuts over the allowed SOC range
+    soc_pts = np.linspace(cfg["soc_min_frac"], cfg["soc_max_frac"], deg["n_calendar_cuts"])
+    cal_value = cost_per_fd * degradation.calendar_ageing(soc_pts, soc_pts, np.full_like(soc_pts, temp), dt, p)
+    cal_slope = p["k_sigma"] * cal_value                        # d/dSOC of exp(k_sigma * ...)
+
+    return {"cost_per_fd": cost_per_fd, "seg_cost": seg_cost,
+            "cal_soc": soc_pts, "cal_value": cal_value, "cal_slope": cal_slope}
+
+def self_discharge(soc_prev, cfg: dict, dt: float):
+    """Self-discharge in MWh during one step, linear in the SOC at the start of the step:
+    loss = r_h * dt * cap * (1 + k * (SOC - SOC_ref))"""
+    cap = cfg["capacity_mwh"]
+    r_h = cfg["self_discharge_pct_per_month"] / 100 / (365.25 * 24 / 12)
+    k = cfg["self_discharge_soc_slope"]
+    ref = cfg["self_discharge_soc_ref"]
+    return r_h * dt * cap * (1 + k * (soc_prev / cap - ref))
+
+# endregion
+
+# --------------------------------------------------------------------------
+# region Run
+# --------------------------------------------------------------------------
+def solve(m: pyo.ConcreteModel, cfg: dict) -> None:
+    solver = pyo.SolverFactory(cfg["solver"])
+    result = solver.solve(m, tee=cfg.get("solver_log", False), load_solutions=True) 
+    term = result.solver.termination_condition
+    if term != pyo.TerminationCondition.optimal:
+        raise RuntimeError(f"Solver did not find an optimal solution: {term}")
+
+
+def results_frame(m: pyo.ConcreteModel, prices: pd.Series, dt: float) -> pd.DataFrame:
+    df = pd.DataFrame({
+        "price": prices.values,
+        "charge_mw": [pyo.value(m.p_ch[t]) for t in m.T],
+        "discharge_mw": [pyo.value(m.p_dis[t]) for t in m.T],
+        "soc_mwh": [pyo.value(m.soc[t]) for t in m.T],
+    }, index=prices.index)
+    df["net_grid_mw"] = df["discharge_mw"] - df["charge_mw"]
+    df["cashflow"] = df["price"] * df["net_grid_mw"] * dt
+
+    # Degradation cost as the optimiser saw it, to compare with the tracker afterwards
+    if hasattr(m, "p_dis_seg"):
+        c = m._deg_seg_cost
+        df["deg_cost_cycle"] = [sum(c[j] * pyo.value(m.p_dis_seg[t, j]) for j in m.J) * dt / m._eta_dis
+                                for t in m.T]
+    if hasattr(m, "z_cal"):
+        df["deg_cost_cal"] = [pyo.value(m.z_cal[t]) for t in m.T]
+    return df.round(4)
+ 
+
+def run_perfect_foresight(prices: pd.Series, dt: float, cfg: dict) -> pd.DataFrame:
+    """One optimisation over the whole dataset (all prices known in advance)."""
+    soc0 = cfg["soc_initial_frac"] * cfg["capacity_mwh"]
+    m = build_model(prices, dt, cfg, soc0, enforce_end_soc=cfg["end_soc_equals_start"])
+    solve(m, cfg)
+    return results_frame(m, prices, dt)
+ 
+ 
+def run_day_ahead(prices: pd.Series, dt: float, cfg: dict, verbose=True) -> pd.DataFrame:
+    """Rolling horizon. At each decision time the model is optimised over all prices
+    published so far (from now until the end of tomorrow); only the decisions up to
+    the next decision time are kept. The next optimisation starts from the SOC
+    reached at that point. It is assumed that the first day's prices are known
+    when the data starts."""
+    times = [t for t in prices.index if t.hour == int(cfg["price_release_time"]) and t.minute == 0]
+
+    # Work on a copy so the capacity updates do not change the original CONFIG
+    run_cfg = dict(cfg)
+    nominal_cap = cfg["capacity_mwh"]
+    run_cfg["nominal_capacity_mwh"] = nominal_cap
+    deg = cfg["degradation"]
+    tracker = degradation.DegradationTracker(cfg) if deg["track_soh"] else None
+    if tracker:
+        run_cfg["capacity_mwh"] = nominal_cap * tracker.soh   # soh_initial may be below 1
+ 
+    soc0 = cfg["soc_initial_frac"] * run_cfg["capacity_mwh"]
+    committed = []
+ 
+    for k, t in enumerate(times):
+        horizon_end = t.normalize() + pd.DateOffset(days=2)
+        window = prices[(prices.index >= t) & (prices.index < horizon_end)]
+        is_last = k == len(times) - 1
+        reaches_end = window.index[-1] == prices.index[-1]
+ 
+        m = build_model(window, dt, run_cfg, soc0,   # run_cfg: uses the faded capacity
+                        enforce_end_soc=cfg["end_soc_equals_start"] and reaches_end)
+        solve(m, cfg)
+        res = results_frame(m, window, dt)
+ 
+        # Keep decisions until the next decision time (or everything in the last window)
+        keep = res if is_last else res[res.index < times[k + 1]]
+        keep["capacity_mwh"] = run_cfg["capacity_mwh"]
+        committed.append(keep)
+        soc0 = keep["soc_mwh"].iloc[-1]
+
+        if tracker:
+            soh = tracker.update(keep, run_cfg["capacity_mwh"], dt)
+            run_cfg["capacity_mwh"] = nominal_cap * soh
+            # The stored energy is kept, but it cannot exceed the new maximum
+            soc0 = min(soc0, run_cfg["soc_max_frac"] * run_cfg["capacity_mwh"])
+
+
+        if verbose:
+            print(f"  [{k + 1}/{len(times)}] {t:%Y-%m-%d %H:%M}: "
+                  f"optimised to {window.index[-1]:%Y-%m-%d %H:%M}")
+
+        # # Optionally stop when the battery reaches end of life
+        # if tracker and deg.get("stop_at_eol", False) and tracker.soh <= deg["eol_soh"]:
+        #     print(f"End of life (SOH {100 * tracker.soh:.1f} %) reached at {keep.index[-1]}")
+        #     break
+
+ 
+    return pd.concat(committed), tracker
+# endregion
+
+# --------------------------------------------------------------------------
+# region Main
+# --------------------------------------------------------------------------
+def main() -> None:
+    path = Path(__file__).parent.parent / "Data"
+    CONFIG = cfg.CONFIG
+    prices, dt = load_prices(path / "spot_prices.pkl", CONFIG)
+    print(f"Loaded {len(prices)} price points, time step = {dt:g} h")
+
+
+    if CONFIG["Perfect_Foresight"] == "True":
+        print("Perfect foresight: optimising over the whole dataset at once")
+        df = run_perfect_foresight(prices, dt, CONFIG)
+        tracker = None
+        if CONFIG["degradation"]["track_soh"]:
+            # One solve, so no capacity feedback: assess the whole schedule afterwards
+            tracker = degradation.DegradationTracker(CONFIG)
+            tracker.update(df, CONFIG["capacity_mwh"], dt)
+    else:
+        print(f"Day-ahead: prices for the next day released at {CONFIG['price_release_time']}")
+        df, tracker = run_day_ahead(prices, dt, CONFIG)
+    df = df.round(4)
+
+    # print(df.to_string())
+    print(f"\nTotal profit:      {df['cashflow'].sum():,.2f}")
+    print(f"Energy charged:      {df['charge_mw'].sum() * dt:,.2f} MWh")
+    print(f"Energy discharged:   {df['discharge_mw'].sum() * dt:,.2f} MWh")
+ 
+    df.to_csv(path / "battery_schedule.csv")
+    print("Schedule saved to battery_schedule.csv")
+
+    if tracker:
+        log = tracker.history()
+        print(f"SOH at end:          {100 * tracker.soh:.3f} %  "
+              f"(calendar f_d {100 * tracker.f_cal:.4f} %, cycle f_d {100 * tracker.f_cyc:.4f} %)")
+        print(f"Equivalent cycles:   {log['efc'].iloc[-1]:,.1f}")
+        log.to_csv(path / "degradation_log.csv")
+        tracker.cycles.to_csv(path / "degradation_cycles.csv", index=False)
+        print("Saved degradation_log.csv and degradation_cycles.csv")
+
+    print(tracker)
+    
+    if CONFIG["save_fig"]:
+        fig.make_plots(df, dt, CONFIG, Path(__file__).parent.parent / "Figures")
+
+
+if __name__ == "__main__":
+    main()
+# endregion
