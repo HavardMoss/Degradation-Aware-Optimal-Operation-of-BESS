@@ -4,7 +4,7 @@ from entsoe import EntsoePandasClient   # python entsoe library that parses xml 
 
 # settings
 ZONE = "NO_3"
-START = "01-06-2025-13:00:00"           # yyy-mm-dd
+START = "2025-01-01-13:00:00"           # yyyy-mm-dd
 END = "2026-01-01-00:00:00"
 
 client = EntsoePandasClient(api_key="REMOVED")

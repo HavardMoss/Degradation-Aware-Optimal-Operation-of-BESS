@@ -62,7 +62,7 @@ import pyomo.environ as pyo
 # Scripts
 import config as cfg
 import Battery_degradation_rev1 as degradation
-import Build_figures as fig
+import Scripts.Build_figures_rev2 as fig
  
 
 # --------------------------------------------------------------------------

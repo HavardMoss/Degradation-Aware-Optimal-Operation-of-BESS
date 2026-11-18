@@ -38,7 +38,7 @@ CONFIG = {
         "temperature_c": 25.0,
         "soh_initial": 1.0,
         "eol_soh": 0.80,
-        "stop_at_eol": True,
+        "stop_at_eol": False,
         "n_segments": 10,                       # number of depth segments for cycle cost
         "n_calendar_cuts": 8,                   # tangent cuts for the SOC stress exponential
 },
