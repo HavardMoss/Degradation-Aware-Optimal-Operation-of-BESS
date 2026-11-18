@@ -7,6 +7,8 @@
 
 notes:
 
+add "run until end of life". repeats period until end of life
+
 possobility of adding forecast, might not be that useful:
 download, say, 10 years of price data, set the expected value of a specific day to the average of this day on prior years or 
 even a moving average that sets the expected value for a day to the average of all previous years of this day +/- X days.
@@ -144,7 +146,7 @@ def build_model(prices: pd.Series, dt: float, cfg: dict,
             m.seg_balance = pyo.Constraint(m.T, m.J, rule=seg_balance)
 
             deg_cycle = (sum(
-                c["seg_cost"][j] * m.p_dis_seg[t, j] * dt / cfg["eta_discharge"]
+                c["seg_cost"][j] * m.p_dis_seg[t, j] * dt / cfg["eta_discharge"] # NB only discharging, have to look into
                 for t in m.T for j in m.J))
             m._deg_seg_cost, m._eta_dis = c["seg_cost"], cfg["eta_discharge"]   # for results_frame
 
