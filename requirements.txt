@@ -1,0 +1,21 @@
+# Python >= 3.10
+# Install with: pip install -r requirements.txt
+
+# Data handling
+numpy
+pandas
+openpyxl          
+
+# Data download
+entsoe-py         
+
+# Optimization
+pyomo
+highspy           # free solver
+gurobipy          # licenced solver
+
+# Degradation
+rainflow
+
+# Figures
+matplotlib

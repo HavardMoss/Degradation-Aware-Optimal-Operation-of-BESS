@@ -8,7 +8,7 @@ ZONE = "NO_3"
 START = "2025-01-01-13:00:00"           # yyyy-mm-dd
 END = "2026-01-01-00:00:00"
 
-# REMOVED
+# Requires a personal ENTSO-E API key to function.
 client = EntsoePandasClient(api_key=os.environ["ENTSOE_API_KEY"])
 start = pd.Timestamp(START, tz="Europe/Oslo")
 end = pd.Timestamp(END, tz="Europe/Oslo")
@@ -26,5 +26,5 @@ print(f"{len(df)} rows, {df.index.min()} to {df.index.max()}")
 name = f"spot_prices"
 path = Path(__file__).parent.parent / "Data" / name
 df.to_pickle(path.with_suffix(".pkl"))
-df.tz_localize(None).to_excel(path.with_suffix(".xlsx"))
-print(f"Saved {name}.pkl and {name}.xlsx")
+df.to_csv(path.with_suffix(".csv"))
+print(f"Saved {name}.pkl and {name}.csv")
