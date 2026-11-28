@@ -20,32 +20,32 @@ CONFIG = {
     "price_release_time": "13",         # local time when next-day prices become available
 
     # Data
-    "timestep": 5,                      # timestep in minutes
-    "solver": "gurobi_direct",          # or "glpk", "cbc", "gurobi", ...
+    "timestep": 15,                     # timestep in minutes, 15 vs 5 min gave close to no difference
+    "solver": "gurobi",                 # "gurobi..." = Gurobi (appsi), anything else = HiGHS
+    "solver_threads": 4,                # threads per solver call (threads*solver instances should not be more than computers logical processors)
+    "solver_log": False,                # prints solver log
 
     # plots
     "save_fig": True,
     "zoom_weeks": ["2025-07-07", "2025-11-03"],
 
+    # penalty settings
     "degradation": {
-        # penalty settings you already have (if any)
-        "enabled": True,
-        "cycle_cost": True,
-        "calendar_cost": True,
-        "battery_cost_eur_per_mwh": 60_000,
-        # new: SOH tracking
-        "track_soh": True,
+        "enabled": True,                        # enable degredation penalties in optimization
+        "cycle_cost": True,                     # penalize cycling in optimization
+        "calendar_cost": True,                  # penalize calendar aging in optimization
+        "battery_cost_eur_per_mwh": 60_000,     # price of battery
+        "track_soh": True,                      # wheter the degredation tracker is enabled during optimization 
         "temperature_c": 25.0,
         "soh_initial": 1.0,
         "eol_soh": 0.80,
         "stop_at_eol": False,
-        "n_segments": 10,                       # number of depth segments for cycle cost
+        "n_segments": 16,                       # number of depth segments for cycle cost
         "n_calendar_cuts": 8,                   # tangent cuts for the SOC stress exponential
 },
 
 
 }
-
 # Xu et al. Table I (LMO cell)
 XU_PARAMS = {
     # DoD stress: S_delta(d) = 1 / (k_delta1 * d**k_delta2 + k_delta3)

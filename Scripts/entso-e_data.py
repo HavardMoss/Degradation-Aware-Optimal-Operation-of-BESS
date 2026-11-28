@@ -1,3 +1,4 @@
+import os
 import pandas as pd
 from pathlib import Path
 from entsoe import EntsoePandasClient   # python entsoe library that parses xml to pandas
@@ -7,7 +8,8 @@ ZONE = "NO_3"
 START = "2025-01-01-13:00:00"           # yyyy-mm-dd
 END = "2026-01-01-00:00:00"
 
-client = EntsoePandasClient(api_key="REMOVED")
+# REMOVED
+client = EntsoePandasClient(api_key=os.environ["ENTSOE_API_KEY"])
 start = pd.Timestamp(START, tz="Europe/Oslo")
 end = pd.Timestamp(END, tz="Europe/Oslo")
 

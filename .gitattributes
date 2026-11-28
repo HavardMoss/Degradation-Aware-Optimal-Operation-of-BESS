@@ -1,2 +1,32 @@
-# Auto detect text files and perform LF normalization
+# Line endings: text files are stored with LF in the repository and checked out with the
+# operating system's default (CRLF on Windows, LF on Mac/Linux).
 * text=auto
+
+# Source and text files (diff drivers give better hunk headers in git diff)
+*.py    text diff=python
+*.md    text diff=markdown
+*.txt   text
+*.csv   text
+*.json  text
+*.yml   text
+*.yaml  text
+*.svg   text
+*.tex   text diff=tex
+*.bib   text
+
+# Windows scripts must keep CRLF
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# Binary files: never change line endings, no text diff
+*.pkl   binary
+*.pickle binary
+*.xlsx  binary
+*.xls   binary
+*.pdf   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.zip   binary

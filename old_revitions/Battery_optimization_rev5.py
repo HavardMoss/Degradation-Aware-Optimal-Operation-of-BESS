@@ -40,6 +40,18 @@ Closing the gap: compare the degradation the optimiser predicted with what the S
 coefficients from the SOH model and optimise again. This is iterative refinement, and it converges in a few rounds.
 """
 
+
+
+
+
+
+
+
+
+
+
+
+
 from pathlib import Path
 
 # libraries
@@ -118,26 +130,31 @@ def build_model(prices: pd.Series, dt: float, cfg: dict,
 
     revenue = sum(m.price[t] * (m.p_dis[t] - m.p_ch[t]) * dt for t in m.T)
 
+
     deg = cfg["degradation"]
     deg_cycle, deg_cal = 0, 0
     if deg["enabled"]:
         c = degradation_coefficients(cfg, dt)
 
+        # The degredaation is split into J equal segments
+        # each segment costs seg_cost[J] EUR/MWh (found in degradation_coefficients() function)
+        # Deep cycles cost more per MWh
         if deg["cycle_cost"]:
-            J = len(c["seg_cost"])                                    # 10 segments
+            J = len(c["seg_cost"])                                    # J segments
             m.J = pyo.RangeSet(0, J - 1)                              
-            m.e_seg = pyo.Var(m.T, m.J, bounds=(0, cap / J))          # MWh in each segment
-            m.e_seg0 = pyo.Var(m.J, bounds=(0, cap / J))              # split of soc0 at the start
+            m.e_seg = pyo.Var(m.T, m.J, bounds=(0, cap / J))          # energy (MWh) in each segment at the end of period t
+            m.e_seg0 = pyo.Var(m.J, bounds=(0, cap / J))              # --- || --- at the start of the horizon
             m.p_ch_seg = pyo.Var(m.T, m.J, domain=pyo.NonNegativeReals)
             m.p_dis_seg = pyo.Var(m.T, m.J, domain=pyo.NonNegativeReals)
 
+            # the sum of all segments must equal its "counterpart"
             m.seg_start = pyo.Constraint(expr=sum(m.e_seg0[j] for j in m.J) == soc0)
             m.seg_sum = pyo.Constraint(m.T, rule=lambda m, t: sum(m.e_seg[t, j] for j in m.J) == m.soc[t])
             m.seg_ch = pyo.Constraint(m.T, rule=lambda m, t: sum(m.p_ch_seg[t, j] for j in m.J) == m.p_ch[t])
             m.seg_dis = pyo.Constraint(m.T, rule=lambda m, t: sum(m.p_dis_seg[t, j] for j in m.J) == m.p_dis[t])
 
-            # "<=" lets the self-discharge loss come out of any segment; the total is still
-            # fixed exactly by seg_sum and soc_balance.
+            # "<=" lets the self-discharge loss come out of any segment,
+            # the total is still fixed exactly by seg_sum and soc_balance.
             def seg_balance(m, t, j):
                 prev = m.e_seg0[j] if t == m.T.first() else m.e_seg[t - 1, j]
                 return m.e_seg[t, j] <= prev \
@@ -145,8 +162,11 @@ def build_model(prices: pd.Series, dt: float, cfg: dict,
                     - m.p_dis_seg[t, j] * dt / cfg["eta_discharge"]
             m.seg_balance = pyo.Constraint(m.T, m.J, rule=seg_balance)
 
+            # cost of cycling power. "seg_cost" is a full cycle, 
+            # therefore divided by two to penalize both charging and dischargning
             deg_cycle = (sum(
-                c["seg_cost"][j] * m.p_dis_seg[t, j] * dt / cfg["eta_discharge"] # NB only discharging, have to look into
+                c["seg_cost"][j]/2 * m.p_dis_seg[t, j] * dt / cfg["eta_discharge"] +
+                c["seg_cost"][j]/2 * m.p_ch_seg[t, j] * dt * cfg["eta_charge"]
                 for t in m.T for j in m.J))
             m._deg_seg_cost, m._eta_dis = c["seg_cost"], cfg["eta_discharge"]   # for results_frame
 
@@ -183,7 +203,7 @@ def degradation_coefficients(cfg: dict, dt: float) -> dict:
     cal_*:       tangent points, values and slopes of the calendar cost per step vs SOC fraction.
     """
     deg = cfg["degradation"]
-    p = degradation.params
+    p = cfg.XU_PARAMS
     cap = cfg["capacity_mwh"]                                    # current (possibly faded) capacity
     nominal = cfg.get("nominal_capacity_mwh", cap)               # replacement cost is for the nominal size
     temp = deg.get("temperature_c", 25.0)
@@ -200,7 +220,7 @@ def degradation_coefficients(cfg: dict, dt: float) -> dict:
     # Calendar tangent cuts over the allowed SOC range
     soc_pts = np.linspace(cfg["soc_min_frac"], cfg["soc_max_frac"], deg["n_calendar_cuts"])
     cal_value = cost_per_fd * degradation.calendar_ageing(soc_pts, soc_pts, temp, dt, p)
-    cal_slope = p["k_sigma"] * cal_value        # derivative of calendar cost
+    cal_slope = p["k_sigma"] * cal_value        # derivative of calendar cost (cal_value) gives us the slope
 
     return {"cost_per_fd": cost_per_fd, "seg_cost": seg_cost,
             "cal_soc": soc_pts, "cal_value": cal_value, "cal_slope": cal_slope}

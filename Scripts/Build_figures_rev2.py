@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-import Battery_degradation_rev1 as degradation
+import Battery_degradation_rev2 as degradation
 
 
 # --------------------------------------------------------------------------
