@@ -30,7 +30,7 @@ CONFIG = {
     "zoom_weeks": ["2025-07-07", "2025-11-03"],
 
     # params
-    "Params": "self_tuned",                     # "XU_PARAMS" for the params in Xu et al. paper, other for self tuned params
+    "Params": "XU_PARAMS",                     # "XU_PARAMS" for the params in Xu et al. paper, other for self tuned params
 
     # penalty settings
     "degradation": {
