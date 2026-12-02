@@ -18,7 +18,7 @@ import rainflow
 
 import config as cfg
 
-params = cfg.XU_PARAMS
+params = cfg.PARAMS
 # --------------------------------------------------------------------------
 # region Stress functions
 # --------------------------------------------------------------------------
@@ -28,7 +28,10 @@ def stress_dod(dod, p=params):
     dod = np.atleast_1d(np.asarray(dod, dtype=float))
     out = np.zeros_like(dod)
     pos = dod > 0
-    out[pos] = 1.0 / (p["k_delta1"] * dod[pos] ** p["k_delta2"] + p["k_delta3"])
+    if p["k_delta3"] is None:
+        out[pos] = p["k_delta1"] * dod[pos] ** p["k_delta2"]
+    else:
+        out[pos] = 1.0 / (p["k_delta1"] * dod[pos] ** p["k_delta2"] + p["k_delta3"])
     return out
 
 
