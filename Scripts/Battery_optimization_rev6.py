@@ -182,7 +182,7 @@ def degradation_coefficients(cfg: dict, dt: float) -> dict:
     # Cycle depth segments
     J = deg["n_segments"]
     phi = degradation.stress_dod(np.linspace(0, 1, J + 1), p)   # damage of a full cycle of depth j/J
-    seg_cost = cost_per_fd * s_temp * np.diff(phi) * J          # EUR per unit of capacity
+    seg_cost = cost_per_fd * s_temp * np.diff(phi) * J          # EUR per unit of capacity (np.diff = phi[j+1] - phi[j])
 
     # Calendar tangent cuts over the allowed SOC range
     soc_pts = np.linspace(cfg["soc_min_frac"], cfg["soc_max_frac"], deg["n_calendar_cuts"])
@@ -339,7 +339,7 @@ def main() -> None:
     print(f"Loaded {len(prices)} price points, time step = {dt:g} h")
 
     other = None
-    if CONFIG["Perfect_Foresight"] == "True":
+    if CONFIG["Perfect_Foresight"]:
         print("Perfect foresight: optimising over the whole dataset at once")
         df = run_perfect_foresight(prices, dt, CONFIG)
         tracker = None
@@ -366,16 +366,17 @@ def main() -> None:
     df = df.round(4)
 
     # print(df.to_string())
-    deg_cols = [c for c in ("deg_cost_cycle", "deg_cost_cal") if c in df.columns]
-    cost_per_fd = degradation_coefficients(CONFIG, dt)["cost_per_fd"]
-    deg_cost = (tracker.f_cal + tracker.f_cyc) * cost_per_fd
-
-    print(f"\nRevenue:                      {df['cashflow'].sum():,.2f}")
-    print(f"Degradation cost (optimiser):   {df[deg_cols].sum().sum():,.2f} EUR")
-    print(f"Degradation cost (tracker):     {deg_cost:,.2f} EUR")
-    print(f"Net value:                      {df['cashflow'].sum() - deg_cost:,.2f} EUR")
-    print(f"Energy charged:                 {df['charge_mw'].sum() * dt:,.2f} MWh")
-    print(f"Energy discharged:              {df['discharge_mw'].sum() * dt:,.2f} MWh")
+    print(f"\nRevenue:                          {df['cashflow'].sum():,.2f}")
+    if tracker:
+        deg_cols = [c for c in ("deg_cost_cycle", "deg_cost_cal") if c in df.columns]
+        cost_per_fd = degradation_coefficients(CONFIG, dt)["cost_per_fd"]
+        deg_cost = (tracker.f_cal + tracker.f_cyc) * cost_per_fd
+        
+        print(f"Degradation cost (optimiser):   {df[deg_cols].sum().sum():,.2f} EUR")
+        print(f"Degradation cost (tracker):     {deg_cost:,.2f} EUR")
+        print(f"Net value:                      {df['cashflow'].sum() - deg_cost:,.2f} EUR")
+    print(f"Energy charged:                     {df['charge_mw'].sum() * dt:,.2f} MWh")
+    print(f"Energy discharged:                  {df['discharge_mw'].sum() * dt:,.2f} MWh")
  
     df.to_csv(path / "battery_schedule.csv")
     print("Schedule saved to battery_schedule.csv")

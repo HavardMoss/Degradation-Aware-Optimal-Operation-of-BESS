@@ -27,18 +27,18 @@ CONFIG = {
 
     # plots
     "save_fig": True,
-    "zoom_weeks": ["2025-07-07", "2025-11-03"],
+    "zoom_weeks": ["2025-01-08", "2025-01-15"],
 
     # params
     "Params": "XU_PARAMS",                     # "XU_PARAMS" for the params in Xu et al. paper, other for self tuned params
 
     # penalty settings
     "degradation": {
-        "enabled": True,                        # enable degredation penalties in optimization
-        "cycle_cost": True,                     # penalize cycling in optimization
-        "calendar_cost": True,                  # penalize calendar aging in optimization
+        "enabled": False,                        # enable degredation penalties in optimization
+        "cycle_cost": False,                     # penalize cycling in optimization
+        "calendar_cost": False,                  # penalize calendar aging in optimization
         "battery_cost_eur_per_mwh": 60_000,     # battery replacement cost
-        "track_soh": True,                      # wheter the degredation tracker is enabled during optimization 
+        "track_soh": False,                      # wheter the degredation tracker is enabled during optimization 
         "temperature_c": 25.0,
         "soh_initial": 1.0,
         "eol_soh": 0.80,

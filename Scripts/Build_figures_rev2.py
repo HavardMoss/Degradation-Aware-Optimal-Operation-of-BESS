@@ -126,9 +126,9 @@ def plot_timeseries(df: pd.DataFrame, cfg: dict, outdir: Path, name: str, title:
 
     # Charge (shown negative = power drawn from grid) and discharge (positive)
     ax_pow.fill_between(df.index, 0, df["discharge_mw"], step="post",
-                        color=COLORS["discharge"], lw=0, label="Discharge (to grid)")
+                        color=COLORS["discharge"], lw=0, label="Discharge")
     ax_pow.fill_between(df.index, 0, -df["charge_mw"], step="post",
-                        color=COLORS["charge"], lw=0, label="Charge (from grid)")
+                        color=COLORS["charge"], lw=0, label="Charge")
     ax_pow.axhline(0, color=COLORS["ink"], lw=0.8)
     for lim in (cfg["p_discharge_max_mw"], -cfg["p_charge_max_mw"]):
         ax_pow.axhline(lim, color=COLORS["limit"], lw=0.8, ls="--")
@@ -180,9 +180,9 @@ def plot_timeseries_daily(df: pd.DataFrame, dt: float, cfg: dict, outdir: Path,
     ax_p.legend(loc="lower right", bbox_to_anchor=(1, 1), ncol=2)
 
     ax_e.bar(x, daily["discharged"], width=0.8, color=COLORS["discharge"],
-             label="Discharged (to grid)")
+             label="Discharged")
     ax_e.bar(x, -daily["charged"], width=0.8, color=COLORS["charge"],
-             label="Charged (from grid)")
+             label="Charged")
     ax_e.axhline(0, color=COLORS["ink"], lw=0.8)
     ax_e.set_ylabel("Energy [MWh/day]")
     ax_e.set_title("Daily energy charged / discharged (grid side)", loc="left")
@@ -215,7 +215,7 @@ def plot_cumulative_profit(df: pd.DataFrame, outdir: Path) -> None:
     if cost_cols:
         cost = df[cost_cols].sum(axis=1).cumsum()
         net = revenue - cost
-        ax.plot(cost.index, cost, color=COLORS["deg_cost"], label="Degradation cost (optimiser)")
+        ax.plot(cost.index, cost, color=COLORS["deg_cost"], label="Linearized Degradation cost")
         ax.plot(net.index, net, color=COLORS["net"], ls="--", lw=1.6, label="Net value")
         end_label(ax, cost.index[-1], cost.iloc[-1], f"{cost.iloc[-1]:,.0f} EUR")
         end_label(ax, net.index[-1], net.iloc[-1], f"{net.iloc[-1]:,.0f} EUR")
@@ -248,9 +248,9 @@ def plot_monthly(df: pd.DataFrame, dt: float, cfg: dict, outdir: Path) -> None:
 
     w = 0.35
     ax2.bar([i - w / 2 for i in x], monthly["charged_mwh"], width=w,
-            color=COLORS["charge"], label="Charged (from grid)")
+            color=COLORS["charge"], label="Charged")
     ax2.bar([i + w / 2 for i in x], monthly["discharged_mwh"], width=w,
-            color=COLORS["discharge"], label="Discharged (to grid)")
+            color=COLORS["discharge"], label="Discharged")
     ax2.set_ylabel("Energy [MWh]")
     ax2.set_title("Monthly energy throughput", loc="left", fontweight="bold")
     ax2.legend(loc="lower right", bbox_to_anchor=(1, 1), ncol=2)
@@ -273,9 +273,9 @@ def plot_daily_profile(df: pd.DataFrame, outdir: Path) -> None:
     ax1.set_title("Average spot price by time of day", loc="left", fontweight="bold")
 
     ax2.fill_between(prof.index, 0, prof["discharge_mw"], step="post",
-                     color=COLORS["discharge"], lw=0, label="Discharge (to grid)")
+                     color=COLORS["discharge"], lw=0, label="Discharge")
     ax2.fill_between(prof.index, 0, -prof["charge_mw"], step="post",
-                     color=COLORS["charge"], lw=0, label="Charge (from grid)")
+                     color=COLORS["charge"], lw=0, label="Charge")
     ax2.axhline(0, color=COLORS["ink"], lw=0.8)
     ax2.set_ylabel("Avg. power [MW]")
     ax2.set_title("Average battery power by time of day", loc="left", fontweight="bold")
@@ -294,7 +294,7 @@ def plot_soc_and_price_distribution(df: pd.DataFrame, cfg: dict, outdir: Path) -
     weights = [100 / len(df)] * len(df)          # each step = its share of total time in %
     ax1.hist(soc_percent(df, cfg), bins=20, range=(0, 100), weights=weights, color=COLORS["soc"],
              edgecolor="white", linewidth=1)
-    ax1.set_xlabel("SOC [% of current capacity]")
+    ax1.set_xlabel("SOC")
     ax1.set_ylabel("Share of time [%]")
     ax1.set_title("SOC distribution", loc="left", fontweight="bold")
 
@@ -324,7 +324,7 @@ def plot_soh(log: pd.DataFrame, cfg: dict, outdir: Path) -> None:
     if 100 * log["soh"].min() < eol + 2:                        # only draw EOL if it is in view
         ax1.axhline(eol, color=COLORS["limit"], lw=0.8, ls="--")
     ax1.set_ylabel("SOH [%]")
-    ax1.set_title("State of health (Xu et al. 2018, Eq. 12)", loc="left", fontweight="bold")
+    ax1.set_title("State of health", loc="left", fontweight="bold")
 
     ax2.stackplot(log.index, log["f_cal"], log["f_cyc"],
                   colors=[COLORS["calendar"], COLORS["cycle"]],
@@ -356,12 +356,12 @@ def plot_degradation_cost_check(df: pd.DataFrame, log: pd.DataFrame, cfg: dict, 
     for ax, (col, f_col, title, color) in zip(axes[:, 0], pairs):
         opt = df[col].cumsum().loc[log.index]
         trk = log[f_col] * price
-        ax.plot(log.index, opt, color=color, label="Optimiser (linear penalty)")
-        ax.plot(log.index, trk, color=COLORS["ink"], ls="--", lw=1.6, label="Tracker (Xu model)")
+        ax.plot(log.index, opt, color=color, label="linearized degradation penalty")
+        ax.plot(log.index, trk, color=COLORS["ink"], ls="--", lw=1.6, label="Actual degradation")
         gap = 100 * (opt.iloc[-1] / trk.iloc[-1] - 1) if trk.iloc[-1] > 0 else np.nan
         end_label(ax, log.index[-1], trk.iloc[-1], f"{gap:+.1f} %")
         ax.set_ylabel("Cumulative cost [EUR]")
-        ax.set_title(f"{title}: predicted vs assessed cost (label = optimiser vs tracker)",
+        ax.set_title(f"{title}: predicted vs assessed degradation cost",
                      loc="left", fontweight="bold")
         ax.legend(loc="upper left")
     date_axis(axes[-1, 0], log.index)

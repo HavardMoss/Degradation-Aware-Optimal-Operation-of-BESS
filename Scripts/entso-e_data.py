@@ -6,7 +6,7 @@ from entsoe import EntsoePandasClient   # python entsoe library that parses xml 
 # settings
 ZONE = "NO_3"
 START = "2025-01-01-13:00:00"           # yyyy-mm-dd
-END = "2026-01-01-00:00:00"
+END = "2025-12-31-23:45:00"             # set to 23:45 to not go beyond 00:00
 
 # Requires a personal ENTSO-E API key to function.
 client = EntsoePandasClient(api_key=os.environ["ENTSOE_API_KEY"])
