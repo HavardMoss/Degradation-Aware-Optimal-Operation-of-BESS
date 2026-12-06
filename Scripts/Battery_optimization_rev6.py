@@ -26,7 +26,7 @@ import copy
 # Scripts
 import config as cfg
 import Battery_degradation_rev2 as degradation
-import Build_figures_rev2 as fig
+import Build_figures_rev3 as fig
 
 
 # --------------------------------------------------------------------------
@@ -349,7 +349,7 @@ def main() -> None:
             tracker.update(df, CONFIG["capacity_mwh"], dt)
     else:
         print(f"Day-ahead: prices for the next day released at {CONFIG['price_release_time']}")
-        compare = CONFIG["save_fig"] and CONFIG["degradation"]["track_soh"]
+        compare = CONFIG["save_fig"]
 
         if compare:
             # Run both strategies at the same time in parallell
@@ -393,15 +393,15 @@ def main() -> None:
     
     if CONFIG["save_fig"]:
         figdir = Path(__file__).parent.parent / "Figures"
-        fig.make_plots(df, dt, CONFIG, figdir, tracker)
-
-        if other is not None:
-            this = (df, tracker)
-            if CONFIG["degradation"]["enabled"]:
-                runs = {"Degradation-ignorant": other, "Degradation-aware": this}
-            else:
-                runs = {"Degradation-ignorant": this, "Degradation-aware": other}
-            fig.make_comparison_plots(runs, dt, CONFIG, figdir)
+        this = (df, tracker)
+        if other is None:          # perfect foresight: one run only
+            label = "Degradation-aware" if CONFIG["degradation"]["enabled"] else "Degradation-ignorant"
+            runs = {label: this}
+        elif CONFIG["degradation"]["enabled"]:
+            runs = {"Degradation-ignorant": other, "Degradation-aware": this}
+        else:
+            runs = {"Degradation-ignorant": this, "Degradation-aware": other}
+        fig.make_plots(runs, dt, CONFIG, figdir)
 
 
 if __name__ == "__main__":

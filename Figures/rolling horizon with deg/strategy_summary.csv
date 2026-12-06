@@ -1,0 +1,3 @@
+strategy,revenue_eur,degradation_cost_eur,net_value_eur,soh_end_pct,efc,discharged_mwh,calendar_share_pct,projected_life_years
+Degradation-ignorant,79321.564,149446.796,-70125.232,90.52,803.952,7287.571,32.973,4.006
+Degradation-aware,53398.622,54047.147,-648.525,93.832,172.25,1577.615,67.533,11.077

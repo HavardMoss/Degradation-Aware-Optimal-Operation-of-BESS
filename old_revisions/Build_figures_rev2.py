@@ -48,9 +48,9 @@ STRATEGY_COLORS = ["#2a78d6", "#eb6834", "#1baf7a"]
 plt.rcParams.update({
     "figure.dpi": 100,
     "savefig.dpi": 300,
-    "font.size": 10,
-    "axes.titlesize": 11,
-    "axes.labelsize": 10,
+    "font.size": 12,
+    "axes.titlesize": 14,
+    "axes.labelsize": 12,
     "axes.spines.top": False,
     "axes.spines.right": False,
     "axes.grid": True,
@@ -79,7 +79,7 @@ def date_axis(ax, index: pd.DatetimeIndex) -> None:
 def end_label(ax, x, y, text: str) -> None:
     """Value label at the end of a line, in ink (the legend carries the colour)."""
     ax.annotate(text, xy=(x, y), xytext=(4, 0), textcoords="offset points",
-                va="center", ha="left", fontsize=9, color=COLORS["ink"])
+                va="center", ha="left", fontsize="medium", color=COLORS["ink"])
 
 
 def capacity_series(df: pd.DataFrame, cfg: dict) -> pd.Series:
@@ -464,7 +464,7 @@ def make_comparison_plots(runs: dict, dt: float, cfg: dict, outdir: Path) -> pd.
         x = np.arange(len(metrics)) + (i - (len(names) - 1) / 2) * w
         vals = [summary.loc[name, m] for m, _ in metrics]
         bars = ax1.bar(x, vals, width=w * 0.95, color=colors[name], label=name)
-        ax1.bar_label(bars, labels=[f"{v:,.0f}" for v in vals], fontsize=8, padding=2)
+        ax1.bar_label(bars, labels=[f"{v:,.0f}" for v in vals], fontsize="medium", padding=2)
     ax1.set_xticks(range(len(metrics)), [lbl for _, lbl in metrics])
     ax1.axhline(0, color=COLORS["ink"], lw=0.8)
     ax1.set_ylabel("EUR over the simulated period")
@@ -473,7 +473,7 @@ def make_comparison_plots(runs: dict, dt: float, cfg: dict, outdir: Path) -> pd.
 
     life = summary["projected_life_years"]
     bars = ax2.bar(range(len(names)), life, width=0.6, color=[colors[n] for n in names])
-    ax2.bar_label(bars, labels=[f"{v:.1f} y" for v in life], fontsize=9, padding=2)
+    ax2.bar_label(bars, labels=[f"{v:.1f} y" for v in life], fontsize="medium", padding=2)
     ax2.set_xticks(range(len(names)), names, rotation=15, ha="right")
     ax2.set_ylabel("Years to end of life")
     ax2.set_title("Projected lifetime", loc="left", fontweight="bold")

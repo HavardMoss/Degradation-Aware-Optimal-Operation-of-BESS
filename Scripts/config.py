@@ -5,8 +5,8 @@ CONFIG = {
     "p_discharge_max_mw": 5.0,                  # max discharging power (grid side)
     "eta_charge": 0.95,                         # charging efficiency (grid -> battery)
     "eta_discharge": 0.95,                      # discharging efficiency (battery -> grid)
-    "soc_min_frac": 0.1,                       # min SOC as fraction of capacity
-    "soc_max_frac": 0.9,                          # max SOC as fraction of capacity
+    "soc_min_frac": 0.1,                        # min SOC as fraction of capacity
+    "soc_max_frac": 0.9,                        # max SOC as fraction of capacity
     "soc_initial_frac": 0.50,                   # starting SOC as fraction of capacity
     "self_discharge_pct_per_month": 1.5,        # % of capacity lost per month at SOC_ref
     "self_discharge_soc_ref": 0.5,              # reference SOC where the factor is 1
@@ -34,11 +34,11 @@ CONFIG = {
 
     # penalty settings
     "degradation": {
-        "enabled": False,                        # enable degredation penalties in optimization
-        "cycle_cost": False,                     # penalize cycling in optimization
-        "calendar_cost": False,                  # penalize calendar aging in optimization
+        "enabled": True,                        # enable degredation penalties in optimization
+        "cycle_cost": True,                     # penalize cycling in optimization
+        "calendar_cost": True,                  # penalize calendar aging in optimization
         "battery_cost_eur_per_mwh": 60_000,     # battery replacement cost
-        "track_soh": False,                      # wheter the degredation tracker is enabled during optimization 
+        "track_soh": True,                      # wheter the degredation tracker is enabled during optimization 
         "temperature_c": 25.0,
         "soh_initial": 1.0,
         "eol_soh": 0.80,

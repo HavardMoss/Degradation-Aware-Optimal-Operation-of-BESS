@@ -16,7 +16,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent
 ROOT = SCRIPTS.parent
 
 sys.path.insert(0, str(SCRIPTS))
-import Build_figures_rev2 as figs    # shared style, colours and save_fig
+import old_revisions.Build_figures_rev2 as figs    # shared style, colours and save_fig
 
 CYCLE_CMAP = LinearSegmentedColormap.from_list("depth", ["#c9e6c9", figs.COLORS["cycle"], "#003d00"])
 
