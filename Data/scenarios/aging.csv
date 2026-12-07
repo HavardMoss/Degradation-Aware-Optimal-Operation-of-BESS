@@ -1,0 +1,6 @@
+﻿Scenario;Ignorant net [EUR];Aware net [EUR];Difference [EUR];Ignorant lifetime [years];Aware lifetime [years];Aware EFC [-]
+Base case;-70125,2321;-648,5249;69476,7072;4,0061;11,0774;172,2499
+Calendar aging -50 %;-44944,357;18314,9199;63259,2769;4,8055;15,6675;185,4219
+Calendar aging +50 %;-95260,6393;-18884,8613;76375,7779;3,435;8,6568;160,1647
+Cycle aging -50 %;-19087,1366;11278,7612;30365,8977;6,041;11,0628;297,7258
+Cycle aging +50 %;-121408,7777;-7916,8701;113491,9077;2,991;11,4973;114,6531

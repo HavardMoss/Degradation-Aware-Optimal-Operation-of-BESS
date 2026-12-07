@@ -444,6 +444,7 @@ def plot_cycles(runs: dict, outdir: Path) -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 3.8))
     for i, (strategy, (_, tracker)) in enumerate(runs.items()):
         cyc = tracker.cycles
+        cyc = cyc[cyc["dod"] > 0.01]    # remove rounding noise (cycles below 1 % DoD)
         if cyc.empty:
             continue
         which = np.clip(np.digitize(cyc["dod"], bins) - 1, 0, len(bins) - 2)
@@ -519,6 +520,9 @@ def strategy_summary(runs: dict, dt: float, cfg: dict) -> pd.DataFrame:
         log = tracker.history()
         years = (df.index[-1] - df.index[0] + pd.Timedelta(hours=dt)) / pd.Timedelta(days=365.25)
         damage = tracker.f_cal + tracker.f_cyc
+        cyc = tracker.cycles
+        real = cyc[cyc["dod"] > 0.01]       # without rounding noise
+        deep = real[real["dod"] > 0.70]
         rows.append({
             "strategy": name,
             "revenue_eur": df["cashflow"].sum(),
@@ -529,6 +533,10 @@ def strategy_summary(runs: dict, dt: float, cfg: dict) -> pd.DataFrame:
             "discharged_mwh": df["discharge_mw"].sum() * dt,
             "calendar_share_pct": 100 * tracker.f_cal / damage if damage > 0 else np.nan,
             "projected_life_years": (f_eol - tracker.f_d0) / (damage / years) if damage > 0 else np.nan,
+            "n_cycles": real["count"].sum(),
+            "deep_cycle_share_pct": 100 * deep["count"].sum() / real["count"].sum(),
+            "deep_damage_share_pct": 100 * deep["damage"].sum() / cyc["damage"].sum(),
+            "noise_damage_pct": 100 * (1 - real["damage"].sum() / cyc["damage"].sum()),
         })
     return pd.DataFrame(rows).set_index("strategy")
 # endregion
@@ -577,7 +585,7 @@ def make_plots(runs: dict, dt: float, cfg: dict, outdir: Path) -> pd.DataFrame |
         for strategy, (df, tracker) in runs.items():      # only runs with optimiser penalties
             plot_degradation_cost_check(df, tracker.history(), cfg, outdir)
         outdir.mkdir(parents=True, exist_ok=True)
-        summary.round(3).to_csv(outdir / "strategy_summary.csv")
+        summary.round(3).to_csv(outdir / "strategy_summary.csv", sep=";", decimal=",")
     print(f"Figures saved to {outdir}")
     return summary
 # endregion

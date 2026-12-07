@@ -22,7 +22,7 @@ CONFIG = {
     # Data
     "timestep": 15,                             # timestep in minutes
     "solver": "gurobi",                         # "gurobi..." = Gurobi (appsi), anything else = HiGHS
-    "solver_threads": 4,                        # threads per solver call (threads*solver instances should not be more than computers logical processors)
+    "solver_threads": 2,                        # threads per solver call (threads*solver instances should not be more than computers logical processors)
     "solver_log": False,                        # prints solver log
 
     # plots

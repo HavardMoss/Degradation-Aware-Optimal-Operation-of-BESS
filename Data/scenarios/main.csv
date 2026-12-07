@@ -1,0 +1,13 @@
+﻿Result;Ignorant;Aware
+Revenue [EUR];79321,5639;53398,6222
+Calendar cost [EUR];49276,7592;36499,5849
+Cycle cost [EUR];100170,0368;17547,5622
+Degradation cost [EUR];149446,796;54047,1471
+Net value [EUR];-70125,2321;-648,5249
+Lifetime [years];4,0061;11,0774
+End SOH [%];90,5204;93,8317
+EFC [-];803,9517;172,2499
+Discharged [MWh];7287,5707;1577,6149
+Cycles [-];1476,5;395,5
+Deep cycles [%];44,8358;16,6877
+Deep cycle damage [%];71,8711;38,9503
